@@ -1,0 +1,371 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Prueba Backend Keycloak</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 1200px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .test-section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+            border-radius: 4px;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover { background: #45a049; }
+        button.danger { background: #f44336; }
+        button.danger:hover { background: #da190b; }
+        .result {
+            margin-top: 15px;
+            padding: 15px;
+            background: #fff;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            max-height: 400px;
+            overflow-y: auto;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #f44336; }
+        .info { color: #2196F3; }
+        input {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .token-info {
+            background: #e3f2fd;
+            padding: 15px;
+            border-radius: 4px;
+            margin: 15px 0;
+        }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Prueba de Backend con Keycloak</h1>
+        
+        <div class="token-info">
+            <h3>Token actual:</h3>
+            <input type="text" id="tokenInput" placeholder="Pega aquí tu token JWT de Keycloak">
+            <button onclick="saveToken()">💾 Guardar Token</button>
+            <button class="danger" onclick="clearToken()">🗑️ Limpiar Token</button>
+        </div>
+
+        <!-- Test 1: Ruta Pública -->
+        <div class="test-section">
+            <h2>✅ Test 1: Ruta Pública (sin autenticación)</h2>
+            <button onclick="testPublicRoute()">Probar GET /</button>
+            <div id="result1" class="result"></div>
+        </div>
+
+        <!-- Test 2: Health Check -->
+        <div class="test-section">
+            <h2>💚 Test 2: Health Check</h2>
+            <button onclick="testHealthRoute()">Probar GET /health</button>
+            <div id="result2" class="result"></div>
+        </div>
+
+        <!-- Test 3: Ruta Protegida SIN Token -->
+        <div class="test-section">
+            <h2>🔒 Test 3: Ruta Protegida SIN Token (debe fallar)</h2>
+            <button onclick="testProtectedWithoutToken()">Probar GET /protected (sin token)</button>
+            <div id="result3" class="result"></div>
+        </div>
+
+        <!-- Test 4: Ruta Protegida CON Token -->
+        <div class="test-section">
+            <h2>🔓 Test 4: Ruta Protegida CON Token (debe funcionar)</h2>
+            <button onclick="testProtectedWithToken()">Probar GET /protected (con token)</button>
+            <div id="result4" class="result"></div>
+        </div>
+
+        <!-- Test 5: Listar Pilotos (público) -->
+        <div class="test-section">
+            <h2>👨‍✈️ Test 5: Listar Pilotos (público)</h2>
+            <button onclick="testGetPilots()">Probar GET /pilots</button>
+            <div id="result5" class="result"></div>
+        </div>
+
+        <!-- Test 6: Crear Piloto (necesita admin) -->
+        <div class="test-section">
+            <h2>➕ Test 6: Crear Piloto (necesita token + rol admin)</h2>
+            <button onclick="testCreatePilot()">Probar POST /pilots (con token)</button>
+            <div id="result6" class="result"></div>
+        </div>
+
+        <!-- Instrucciones -->
+        <div class="test-section" style="border-left-color: #2196F3;">
+            <h2>📋 Instrucciones:</h2>
+            <ol>
+                <li>Los tests 1, 2 y 5 deben funcionar <strong>sin token</strong> (rutas públicas)</li>
+                <li>El test 3 debe dar <strong>error 401</strong> (sin token en ruta protegida)</li>
+                <li>Para los tests 4 y 6: 
+                    <ul>
+                        <li>Inicia sesión en tu frontend con Keycloak</li>
+                        <li>Abre DevTools (F12) → Application → Local Storage o Session Storage</li>
+                        <li>Busca el token JWT (empieza con "eyJ...")</li>
+                        <li>Pégalo en el campo de arriba y dale "Guardar Token"</li>
+                        <li>Ejecuta los tests 4 y 6</li>
+                    </ul>
+                </li>
+                <li>El test 6 solo funcionará si tu usuario tiene rol <strong>"admin"</strong></li>
+            </ol>
+        </div>
+    </div>
+
+    <script>
+        const API_URL = 'http://localhost:3000';
+        let savedToken = localStorage.getItem('keycloak_token') || '';
+        
+        if (savedToken) {
+            document.getElementById('tokenInput').value = savedToken;
+        }
+
+        function saveToken() {
+            const token = document.getElementById('tokenInput').value.trim();
+            if (token) {
+                savedToken = token;
+                localStorage.setItem('keycloak_token', token);
+                showResult('tokenInfo', '✅ Token guardado correctamente', 'success');
+            } else {
+                showResult('tokenInfo', '❌ Por favor ingresa un token válido', 'error');
+            }
+        }
+
+        function clearToken() {
+            savedToken = '';
+            localStorage.removeItem('keycloak_token');
+            document.getElementById('tokenInput').value = '';
+            showResult('tokenInfo', '🗑️ Token eliminado', 'info');
+        }
+
+        function showResult(elementId, message, type = 'info') {
+            const element = document.getElementById(elementId);
+            if (element) {
+                element.innerHTML = `<span class="${type}">${message}</span>`;
+            }
+        }
+
+        async function makeRequest(url, options = {}) {
+            try {
+                const response = await fetch(url, {
+                    ...options,
+                    headers: {
+                        'Content-Type': 'application/json',
+                        ...options.headers
+                    }
+                });
+                
+                const data = await response.json();
+                return {
+                    status: response.status,
+                    ok: response.ok,
+                    data: data
+                };
+            } catch (error) {
+                return {
+                    status: 0,
+                    ok: false,
+                    error: error.message
+                };
+            }
+        }
+
+        async function testPublicRoute() {
+            showResult('result1', '⏳ Probando...', 'info');
+            const result = await makeRequest(`${API_URL}/`);
+            
+            if (result.ok) {
+                showResult('result1', 
+                    `✅ SUCCESS (${result.status})\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'success'
+                );
+            } else {
+                showResult('result1', 
+                    `❌ ERROR (${result.status})\n\n` + 
+                    (result.error || JSON.stringify(result.data, null, 2)), 
+                    'error'
+                );
+            }
+        }
+
+        async function testHealthRoute() {
+            showResult('result2', '⏳ Probando...', 'info');
+            const result = await makeRequest(`${API_URL}/health`);
+            
+            if (result.ok) {
+                showResult('result2', 
+                    `✅ SUCCESS (${result.status})\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'success'
+                );
+            } else {
+                showResult('result2', 
+                    `❌ ERROR (${result.status})\n\n` + 
+                    (result.error || JSON.stringify(result.data, null, 2)), 
+                    'error'
+                );
+            }
+        }
+
+        async function testProtectedWithoutToken() {
+            showResult('result3', '⏳ Probando SIN token (debe fallar)...', 'info');
+            const result = await makeRequest(`${API_URL}/protected`);
+            
+            if (!result.ok && result.status === 401) {
+                showResult('result3', 
+                    `✅ CORRECTO! Error 401 sin token (como debe ser)\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'success'
+                );
+            } else if (result.ok) {
+                showResult('result3', 
+                    `⚠️ PROBLEMA: La ruta protegida permitió el acceso sin token\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'error'
+                );
+            } else {
+                showResult('result3', 
+                    `❌ ERROR inesperado (${result.status})\n\n` + 
+                    (result.error || JSON.stringify(result.data, null, 2)), 
+                    'error'
+                );
+            }
+        }
+
+        async function testProtectedWithToken() {
+            if (!savedToken) {
+                showResult('result4', '❌ Primero guarda un token válido', 'error');
+                return;
+            }
+
+            showResult('result4', '⏳ Probando CON token...', 'info');
+            const result = await makeRequest(`${API_URL}/protected`, {
+                headers: {
+                    'Authorization': `Bearer ${savedToken}`
+                }
+            });
+            
+            if (result.ok) {
+                showResult('result4', 
+                    `✅ SUCCESS! Token válido (${result.status})\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'success'
+                );
+            } else if (result.status === 401) {
+                showResult('result4', 
+                    `❌ Token inválido o expirado (${result.status})\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'error'
+                );
+            } else {
+                showResult('result4', 
+                    `❌ ERROR (${result.status})\n\n` + 
+                    (result.error || JSON.stringify(result.data, null, 2)), 
+                    'error'
+                );
+            }
+        }
+
+        async function testGetPilots() {
+            showResult('result5', '⏳ Obteniendo pilotos...', 'info');
+            const result = await makeRequest(`${API_URL}/pilots`);
+            
+            if (result.ok) {
+                showResult('result5', 
+                    `✅ SUCCESS (${result.status})\n\n` + 
+                    `Encontrados ${Array.isArray(result.data) ? result.data.length : 0} pilotos\n\n` +
+                    JSON.stringify(result.data, null, 2), 
+                    'success'
+                );
+            } else {
+                showResult('result5', 
+                    `❌ ERROR (${result.status})\n\n` + 
+                    (result.error || JSON.stringify(result.data, null, 2)), 
+                    'error'
+                );
+            }
+        }
+
+        async function testCreatePilot() {
+            if (!savedToken) {
+                showResult('result6', '❌ Primero guarda un token válido', 'error');
+                return;
+            }
+
+            showResult('result6', '⏳ Intentando crear piloto (necesita rol admin)...', 'info');
+            
+            const newPilot = {
+                name: "Test Pilot",
+                age: 25,
+                nationality: "España",
+                experience: 5,
+                category: "Formula 1"
+            };
+
+            const result = await makeRequest(`${API_URL}/pilots`, {
+                method: 'POST',
+                headers: {
+                    'Authorization': `Bearer ${savedToken}`
+                },
+                body: JSON.stringify(newPilot)
+            });
+            
+            if (result.ok) {
+                showResult('result6', 
+                    `✅ SUCCESS! Piloto creado (${result.status})\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'success'
+                );
+            } else if (result.status === 401) {
+                showResult('result6', 
+                    `❌ No autenticado (${result.status})\nToken inválido o expirado\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'error'
+                );
+            } else if (result.status === 403) {
+                showResult('result6', 
+                    `❌ Forbidden (${result.status})\nTu usuario NO tiene rol "admin"\n\n` + 
+                    JSON.stringify(result.data, null, 2), 
+                    'error'
+                );
+            } else {
+                showResult('result6', 
+                    `❌ ERROR (${result.status})\n\n` + 
+                    (result.error || JSON.stringify(result.data, null, 2)), 
+                    'error'
+                );
+            }
+        }
+    </script>
+</body>
+</html>

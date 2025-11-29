@@ -1,0 +1,253 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Obtener Token de Keycloak</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            max-width: 800px;
+            margin: 50px auto;
+            padding: 20px;
+            background: #f5f5f5;
+        }
+        .container {
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+        }
+        h1 { color: #333; }
+        .section {
+            margin: 20px 0;
+            padding: 20px;
+            background: #f9f9f9;
+            border-left: 4px solid #4CAF50;
+            border-radius: 4px;
+        }
+        button {
+            background: #4CAF50;
+            color: white;
+            padding: 12px 24px;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+            font-size: 16px;
+            margin: 5px;
+        }
+        button:hover { background: #45a049; }
+        input {
+            width: 100%;
+            padding: 10px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            box-sizing: border-box;
+        }
+        .result {
+            margin-top: 15px;
+            padding: 15px;
+            background: #fff;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+            white-space: pre-wrap;
+            word-break: break-all;
+        }
+        .success { color: #4CAF50; }
+        .error { color: #f44336; }
+        .info { color: #2196F3; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>🔐 Obtener Token de Keycloak</h1>
+        
+        <div class="section">
+            <h2>Paso 1: Ingresa tus credenciales</h2>
+            <input type="text" id="username" placeholder="Usuario de Keycloak" value="">
+            <input type="password" id="password" placeholder="Contraseña" value="">
+            <button onclick="getToken()">🔑 Obtener Token</button>
+            <div id="tokenResult" class="result"></div>
+        </div>
+
+        <div class="section">
+            <h2>Paso 2: Probar con el Backend</h2>
+            <button onclick="testProtectedRoute()">🔒 Probar /protected</button>
+            <button onclick="testCreatePilot()">➕ Probar POST /pilots (admin)</button>
+            <div id="testResult" class="result"></div>
+        </div>
+
+        <div class="section" style="border-left-color: #2196F3;">
+            <h3>ℹ️ Información:</h3>
+            <p><strong>Keycloak URL:</strong> http://localhost:8080</p>
+            <p><strong>Realm:</strong> AdminDevSoft</p>
+            <p><strong>Client ID:</strong> frontend-core</p>
+            <p>Ingresa las credenciales de un usuario de Keycloak y obtendrás el token JWT real.</p>
+        </div>
+    </div>
+
+    <script>
+        let accessToken = '';
+        const KEYCLOAK_URL = 'http://localhost:8080';
+        const REALM = 'AdminDevSoft';
+        const CLIENT_ID = 'frontend-core';
+        const BACKEND_URL = 'http://localhost:3000';
+
+        async function getToken() {
+            const username = document.getElementById('username').value;
+            const password = document.getElementById('password').value;
+
+            if (!username || !password) {
+                document.getElementById('tokenResult').innerHTML = '<span class="error">❌ Ingresa usuario y contraseña</span>';
+                return;
+            }
+
+            document.getElementById('tokenResult').innerHTML = '<span class="info">⏳ Obteniendo token...</span>';
+
+            try {
+                // Usar el backend como proxy para evitar CORS
+                const response = await fetch(`${BACKEND_URL}/auth/login`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({
+                        username: username,
+                        password: password
+                    })
+                });
+
+                if (response.ok) {
+                    const data = await response.json();
+                    accessToken = data.access_token;
+                    
+                    // Decodificar el token para mostrar info
+                    const tokenParts = accessToken.split('.');
+                    const payload = JSON.parse(atob(tokenParts[1]));
+                    
+                    document.getElementById('tokenResult').innerHTML = `
+                        <span class="success">✅ Token obtenido exitosamente!</span>
+                        
+                        <h4>Usuario:</h4>
+                        <div>Username: ${payload.preferred_username}</div>
+                        <div>Email: ${payload.email || 'N/A'}</div>
+                        <div>Roles: ${JSON.stringify(payload.realm_access?.roles || [])}</div>
+                        
+                        <h4>Token de Acceso:</h4>
+                        <textarea style="width:100%; height:100px; font-family:monospace; font-size:10px;">${accessToken}</textarea>
+                        
+                        <h4>Expira en:</h4>
+                        <div>${data.expires_in} segundos</div>
+                    `;
+                } else {
+                    const error = await response.json();
+                    document.getElementById('tokenResult').innerHTML = `
+                        <span class="error">❌ Error al obtener token</span>
+                        <pre>${JSON.stringify(error, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                document.getElementById('tokenResult').innerHTML = `
+                    <span class="error">❌ Error de conexión</span>
+                    <pre>${error.message}</pre>
+                    <p>Asegúrate que Keycloak esté ejecutándose en http://localhost:8080</p>
+                `;
+            }
+        }
+
+        async function testProtectedRoute() {
+            if (!accessToken) {
+                document.getElementById('testResult').innerHTML = '<span class="error">❌ Primero obtén un token</span>';
+                return;
+            }
+
+            document.getElementById('testResult').innerHTML = '<span class="info">⏳ Probando ruta protegida...</span>';
+
+            try {
+                const response = await fetch(`${BACKEND_URL}/protected`, {
+                    headers: {
+                        'Authorization': `Bearer ${accessToken}`
+                    }
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    document.getElementById('testResult').innerHTML = `
+                        <span class="success">✅ ¡Autenticación exitosa! (${response.status})</span>
+                        <h4>Respuesta del servidor:</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                        <p style="color: green; font-weight: bold;">🎉 Tu backend está correctamente integrado con Keycloak!</p>
+                    `;
+                } else {
+                    document.getElementById('testResult').innerHTML = `
+                        <span class="error">❌ Error (${response.status})</span>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                document.getElementById('testResult').innerHTML = `
+                    <span class="error">❌ Error de conexión</span>
+                    <pre>${error.message}</pre>
+                `;
+            }
+        }
+
+        async function testCreatePilot() {
+            if (!accessToken) {
+                document.getElementById('testResult').innerHTML = '<span class="error">❌ Primero obtén un token</span>';
+                return;
+            }
+
+            document.getElementById('testResult').innerHTML = '<span class="info">⏳ Intentando crear piloto (necesita rol admin)...</span>';
+
+            const newPilot = {
+                name: "Test Keycloak Pilot",
+                age: 30,
+                nationality: "España",
+                experience: 8,
+                category: "Formula 1"
+            };
+
+            try {
+                const response = await fetch(`${BACKEND_URL}/pilots`, {
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                        'Authorization': `Bearer ${accessToken}`
+                    },
+                    body: JSON.stringify(newPilot)
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    document.getElementById('testResult').innerHTML = `
+                        <span class="success">✅ ¡Piloto creado exitosamente! (${response.status})</span>
+                        <h4>Piloto creado:</h4>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                        <p style="color: green; font-weight: bold;">🎉 Tienes permisos de admin y la autenticación funciona perfectamente!</p>
+                    `;
+                } else if (response.status === 403) {
+                    document.getElementById('testResult').innerHTML = `
+                        <span class="error">❌ Acceso Denegado (${response.status})</span>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                        <p style="color: orange;">⚠️ Tu usuario no tiene rol "admin" en Keycloak. La autenticación funciona, pero necesitas el rol admin para esta operación.</p>
+                    `;
+                } else {
+                    document.getElementById('testResult').innerHTML = `
+                        <span class="error">❌ Error (${response.status})</span>
+                        <pre>${JSON.stringify(data, null, 2)}</pre>
+                    `;
+                }
+            } catch (error) {
+                document.getElementById('testResult').innerHTML = `
+                    <span class="error">❌ Error de conexión</span>
+                    <pre>${error.message}</pre>
+                `;
+            }
+        }
+    </script>
+</body>
+</html>
